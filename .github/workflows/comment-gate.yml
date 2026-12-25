@@ -1,0 +1,42 @@
+name: Reusable No-Comments Quality Gate
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        type: string
+        default: "."
+      mode:
+        type: string
+        default: "diff"
+      rationalizations-only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  comment-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install comment-lint
+        run: pip install "git+https://github.com/yehey123/comment-lint.git@main"
+      - name: Run comment-lint
+        run: |
+          set -euo pipefail
+          ARGS="check ${{ inputs.paths }} --format github"
+          if [ "${{ inputs.mode }}" = "diff" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1 || true
+            ARGS="$ARGS --diff origin/${{ github.base_ref }}"
+          fi
+          if [ "${{ inputs.rationalizations-only }}" = "true" ]; then
+            ARGS="$ARGS --rationalizations-only"
+          fi
+          comment-lint $ARGS

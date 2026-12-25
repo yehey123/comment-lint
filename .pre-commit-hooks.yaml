@@ -1,0 +1,9 @@
+- id: comment-lint
+  name: comment-lint (block comments & AI rationalizations)
+  entry: comment-lint check
+  language: python
+
+- id: comment-lint-strip
+  name: comment-lint strip (auto-remove non-directive comments)
+  entry: comment-lint strip
+  language: python

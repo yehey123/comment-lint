@@ -1,0 +1,4 @@
+{
+  "name": "comment-lint",
+  "description": "PostToolUse hook blocking inline comments and AI rationalization/suppression comments across languages."
+}
