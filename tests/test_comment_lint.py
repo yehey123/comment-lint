@@ -96,3 +96,13 @@ def test_claude_and_agy_hooks(tmp_path: Path, monkeypatch: Any, capsys: Any) -> 
     assert main(["hook", "--target", "auto"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert "CMT002" in out["overwriteResult"]
+
+
+def test_astro_dir_excluded(tmp_path: Path) -> None:
+    astro_dir = tmp_path / ".astro"
+    astro_dir.mkdir()
+    (astro_dir / "types.d.ts").write_text(
+        '/// <reference types="astro/client" />\n', encoding="utf-8"
+    )
+    (tmp_path / "clean.ts").write_text("export const x = 1;\n", encoding="utf-8")
+    assert main(["check", str(tmp_path)]) == 0
