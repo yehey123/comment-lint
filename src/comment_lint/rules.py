@@ -137,12 +137,10 @@ def strip_comments(path: Path, source: str, policy: Policy | None = None) -> str
         before_on_line = source[line_start : span.start_offset]
         end = span.end_offset
         if before_on_line.strip() == "":
-            # Comment-only line: drop entire line including trailing newline if present
             if end < len(source) and source[end] == "\n":
                 end += 1
             pieces.append(source[cursor:line_start])
         else:
-            # Inline trailing comment: strip preceding spaces on the same line
             trimmed_start = span.start_offset
             while trimmed_start > line_start and source[trimmed_start - 1] in {" ", "\t"}:
                 trimmed_start -= 1
@@ -150,5 +148,4 @@ def strip_comments(path: Path, source: str, policy: Policy | None = None) -> str
         cursor = end
     pieces.append(source[cursor:])
     cleaned = "".join(pieces)
-    # Collapse 3+ consecutive blank lines introduced by stripped comment blocks
     return re.sub(r"\n{3,}", "\n\n", cleaned)
