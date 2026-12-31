@@ -34,3 +34,11 @@ warn_unused_configs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.py-lint]
+size_exceptions = ["src/comment_lint/cli.py", "src/comment_lint/lexers.py"]
+layout = "src"
+
+[[tool.py-lint.layers]]
+path_glob = "src/comment_lint/[!_]*.py"
+forbid_imports = ["comment_lint.cli"]
