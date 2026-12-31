@@ -31,12 +31,12 @@ jobs:
       - name: Run comment-lint
         run: |
           set -euo pipefail
-          ARGS="check ${{ inputs.paths }} --format github"
+          ARGS=(check "${{ inputs.paths }}" --format github)
           if [ "${{ inputs.mode }}" = "diff" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch origin "${{ github.base_ref }}" --depth=1 || true
-            ARGS="$ARGS --diff origin/${{ github.base_ref }}"
+            ARGS+=(--diff "origin/${{ github.base_ref }}")
           fi
           if [ "${{ inputs.rationalizations-only }}" = "true" ]; then
-            ARGS="$ARGS --rationalizations-only"
+            ARGS+=(--rationalizations-only)
           fi
-          comment-lint "$ARGS"
+          comment-lint "${ARGS[@]}"
