@@ -95,202 +95,148 @@ def _lex_python(source: str) -> list[CommentSpan]:
     return spans
 
 
+def _lex_block_comment(
+    source: str, start_i: int, start_line: int, start_col: int
+) -> tuple[CommentSpan, int, int, int]:
+    end_pos = source.find("*/", start_i + 2)
+    end_i = len(source) if end_pos == -1 else end_pos + 2
+    chunk = source[start_i:end_i]
+    span = CommentSpan(
+        line=start_line,
+        col=start_col,
+        start_offset=start_i,
+        end_offset=end_i,
+        text=chunk,
+    )
+    newlines = chunk.count("\n")
+    if newlines:
+        return span, end_i, start_line + newlines, len(chunk) - chunk.rfind("\n")
+    return span, end_i, start_line, start_col + len(chunk)
+
+
+def _advance_in_quote(
+    source: str, i: int, line: int, col: int, in_quote: str
+) -> tuple[int, int, int, str | None]:
+    ch = source[i]
+    if ch == "\\" and in_quote != "`" and i + 1 < len(source):
+        return i + 2, line, col + 2, in_quote
+    next_quote = None if ch == in_quote else in_quote
+    if ch == "\n":
+        return i + 1, line + 1, 1, next_quote
+    return i + 1, line, col + 1, next_quote
+
+
+def _lex_c_line_comment(
+    source: str, start_i: int, line: int, col: int
+) -> tuple[CommentSpan, int, int]:
+    end_i = source.find("\n", start_i)
+    end_i = len(source) if end_i == -1 else end_i
+    span = CommentSpan(line, col, start_i, end_i, source[start_i:end_i])
+    return span, end_i, col + (end_i - start_i)
+
+
 def _lex_c_family(source: str) -> list[CommentSpan]:
     spans: list[CommentSpan] = []
     n = len(source)
-    i = 0
-    line = 1
-    col = 1
+    i, line, col = 0, 1, 1
     in_quote: str | None = None
 
     while i < n:
+        if in_quote is not None:
+            i, line, col, in_quote = _advance_in_quote(source, i, line, col, in_quote)
+            continue
+
         ch = source[i]
         nxt = source[i + 1] if i + 1 < n else ""
 
+        if ch in {"'", '"', "`"}:
+            in_quote = ch
+            i, col = i + 1, col + 1
+        elif ch == "/" and nxt == "/":
+            span, i, col = _lex_c_line_comment(source, i, line, col)
+            spans.append(span)
+        elif ch == "/" and nxt == "*":
+            span, i, line, col = _lex_block_comment(source, i, line, col)
+            spans.append(span)
+        else:
+            line, col = (line + 1, 1) if ch == "\n" else (line, col + 1)
+            i += 1
+
+    return spans
+
+
+def _lex_hash_line(raw_line: str, line_no: int, line_start_off: int) -> CommentSpan | None:
+    in_quote: str | None = None
+    i = 0
+    while i < len(raw_line):
+        ch = raw_line[i]
         if in_quote is not None:
-            if ch == "\\" and in_quote != "`" and i + 1 < n:
+            if ch == "\\" and in_quote == '"' and i + 1 < len(raw_line):
                 i += 2
-                col += 2
                 continue
             if ch == in_quote:
                 in_quote = None
-            if ch == "\n":
-                line += 1
-                col = 1
-            else:
-                col += 1
             i += 1
             continue
-
-        if ch in {"'", '"', "`"}:
+        if ch in {"'", '"'}:
             in_quote = ch
-            i += 1
-            col += 1
-            continue
-
-        if ch == "/" and nxt == "/":
-            start_i, start_line, start_col = i, line, col
-            end_i = source.find("\n", i)
-            if end_i == -1:
-                end_i = n
-            spans.append(
-                CommentSpan(
-                    line=start_line,
-                    col=start_col,
-                    start_offset=start_i,
-                    end_offset=end_i,
-                    text=source[start_i:end_i],
-                )
+        elif ch == "#" and (i == 0 or raw_line[i - 1].isspace() or raw_line[i - 1] in ";)"):
+            return CommentSpan(
+                line=line_no,
+                col=i + 1,
+                start_offset=line_start_off + i,
+                end_offset=line_start_off + len(raw_line),
+                text=raw_line[i:],
             )
-            col += end_i - i
-            i = end_i
-            continue
-
-        if ch == "/" and nxt == "*":
-            start_i, start_line, start_col = i, line, col
-            end_pos = source.find("*/", i + 2)
-            end_i = n if end_pos == -1 else end_pos + 2
-            chunk = source[start_i:end_i]
-            spans.append(
-                CommentSpan(
-                    line=start_line,
-                    col=start_col,
-                    start_offset=start_i,
-                    end_offset=end_i,
-                    text=chunk,
-                )
-            )
-            newlines = chunk.count("\n")
-            if newlines:
-                line += newlines
-                col = len(chunk) - chunk.rfind("\n")
-            else:
-                col += len(chunk)
-            i = end_i
-            continue
-
-        if ch == "\n":
-            line += 1
-            col = 1
-        else:
-            col += 1
         i += 1
-
-    return spans
+    return None
 
 
 def _lex_hash(source: str) -> list[CommentSpan]:
     spans: list[CommentSpan] = []
     offsets = _line_offsets(source)
     for line_no, raw_line in enumerate(source.splitlines(), start=1):
-        in_quote: str | None = None
-        i = 0
-        while i < len(raw_line):
-            ch = raw_line[i]
-            if in_quote is not None:
-                if ch == "\\" and in_quote == '"' and i + 1 < len(raw_line):
-                    i += 2
-                    continue
-                if ch == in_quote:
-                    in_quote = None
-                i += 1
-                continue
-            if ch in {"'", '"'}:
-                in_quote = ch
-                i += 1
-                continue
-            if ch == "#" and (i == 0 or raw_line[i - 1].isspace() or raw_line[i - 1] in ";)"):
-                start_off = offsets[line_no - 1] + i
-                end_off = offsets[line_no - 1] + len(raw_line)
-                spans.append(
-                    CommentSpan(
-                        line=line_no,
-                        col=i + 1,
-                        start_offset=start_off,
-                        end_offset=end_off,
-                        text=raw_line[i:],
-                    )
-                )
-                break
-            i += 1
+        span = _lex_hash_line(raw_line, line_no, offsets[line_no - 1])
+        if span is not None:
+            spans.append(span)
     return spans
+
+
+def _advance_sql_quote(source: str, i: int, line: int, col: int) -> tuple[int, int, int, bool]:
+    ch = source[i]
+    nxt = source[i + 1] if i + 1 < len(source) else ""
+    if ch == "'" and nxt == "'":
+        return i + 2, line, col + 2, True
+    in_quote = ch != "'"
+    if ch == "\n":
+        return i + 1, line + 1, 1, in_quote
+    return i + 1, line, col + 1, in_quote
 
 
 def _lex_sql(source: str) -> list[CommentSpan]:
     spans: list[CommentSpan] = []
     n = len(source)
-    i = 0
-    line = 1
-    col = 1
+    i, line, col = 0, 1, 1
     in_quote = False
 
     while i < n:
+        if in_quote:
+            i, line, col, in_quote = _advance_sql_quote(source, i, line, col)
+            continue
         ch = source[i]
         nxt = source[i + 1] if i + 1 < n else ""
-        if in_quote:
-            if ch == "'" and nxt == "'":
-                i += 2
-                col += 2
-                continue
-            if ch == "'":
-                in_quote = False
-            if ch == "\n":
-                line += 1
-                col = 1
-            else:
-                col += 1
-            i += 1
-            continue
         if ch == "'":
             in_quote = True
-            i += 1
-            col += 1
-            continue
-        if ch == "-" and nxt == "-":
-            start_i, start_line, start_col = i, line, col
-            end_i = source.find("\n", i)
-            if end_i == -1:
-                end_i = n
-            spans.append(
-                CommentSpan(
-                    line=start_line,
-                    col=start_col,
-                    start_offset=start_i,
-                    end_offset=end_i,
-                    text=source[start_i:end_i],
-                )
-            )
-            col += end_i - i
-            i = end_i
-            continue
-        if ch == "/" and nxt == "*":
-            start_i, start_line, start_col = i, line, col
-            end_pos = source.find("*/", i + 2)
-            end_i = n if end_pos == -1 else end_pos + 2
-            chunk = source[start_i:end_i]
-            spans.append(
-                CommentSpan(
-                    line=start_line,
-                    col=start_col,
-                    start_offset=start_i,
-                    end_offset=end_i,
-                    text=chunk,
-                )
-            )
-            newlines = chunk.count("\n")
-            if newlines:
-                line += newlines
-                col = len(chunk) - chunk.rfind("\n")
-            else:
-                col += len(chunk)
-            i = end_i
-            continue
-        if ch == "\n":
-            line += 1
-            col = 1
+            i, col = i + 1, col + 1
+        elif ch == "-" and nxt == "-":
+            span, i, col = _lex_c_line_comment(source, i, line, col)
+            spans.append(span)
+        elif ch == "/" and nxt == "*":
+            span, i, line, col = _lex_block_comment(source, i, line, col)
+            spans.append(span)
         else:
-            col += 1
-        i += 1
+            line, col = (line + 1, 1) if ch == "\n" else (line, col + 1)
+            i += 1
     return spans
 
 
