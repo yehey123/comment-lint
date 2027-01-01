@@ -96,3 +96,88 @@ def test_claude_and_agy_hooks(tmp_path: Path, monkeypatch: Any, capsys: Any) -> 
     assert main(["hook", "--target", "auto"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert "CMT002" in out["overwriteResult"]
+
+
+def test_ts_triple_slash_reference_directives_are_kept(tmp_path: Path) -> None:
+    src = (
+        '/// <reference types="node" />\n'
+        '/// <reference path="./types.d.ts" />\n'
+        '/// <reference lib="es2020" />\n'
+        '/// <reference no-default-lib="true" />\n'
+        "export const a = 1;\n"
+    )
+    for name in ("env.ts", "env.tsx"):
+        p = tmp_path / name
+        p.write_text(src, encoding="utf-8")
+        assert check_file(p) == []
+        assert strip_comments(p, src) == src
+
+
+def test_ts_triple_slash_invalid_forms_are_errors(tmp_path: Path) -> None:
+    p = tmp_path / "env.ts"
+    src = (
+        "/// normal text\n"
+        '/// <reference types="node" /> trailing words\n'
+        'export const a = "/// <reference types=\\"node\\" />";\n'
+    )
+    p.write_text(src, encoding="utf-8")
+    assert [(f.line, f.rule) for f in check_file(p)] == [(1, "CMT001"), (2, "CMT001")]
+    assert strip_comments(p, src) == 'export const a = "/// <reference types=\\"node\\" />";\n'
+
+
+def test_js_jsdoc_type_hints_are_kept(tmp_path: Path) -> None:
+    src = (
+        "/** @type {import('next').NextConfig} */\n"
+        "export default {};\n"
+        "/**\n * @type {import('next').NextConfig}\n */\n"
+        "const cfg = {};\n"
+    )
+    for name in ("next.config.js", "app.jsx", "next.config.mjs", "next.config.cjs"):
+        p = tmp_path / name
+        p.write_text(src, encoding="utf-8")
+        assert check_file(p) == []
+        assert strip_comments(p, src) == src
+
+
+def test_js_jsdoc_other_text_and_ts_hints_are_errors(tmp_path: Path) -> None:
+    js = tmp_path / "app.js"
+    js_src = (
+        "/** @type {X} some reason */\n"
+        "/** @param {string} a */\n"
+        "// @type {X}\n"
+        "/** @type {X} @param {Y} b */\n"
+    )
+    js.write_text(js_src, encoding="utf-8")
+    assert [(f.line, f.rule) for f in check_file(js)] == [
+        (1, "CMT001"),
+        (2, "CMT001"),
+        (3, "CMT001"),
+        (4, "CMT001"),
+    ]
+
+    for name in ("app.ts", "app.tsx"):
+        ts = tmp_path / name
+        ts.write_text("/** @type {X} */\nconst a = 1;\n", encoding="utf-8")
+        assert [f.rule for f in check_file(ts)] == ["CMT001"]
+        assert "@type" not in strip_comments(ts, ts.read_text(encoding="utf-8"))
+
+
+def test_generated_next_env_is_skipped_everywhere(
+    tmp_path: Path, monkeypatch: Any, capsys: Any
+) -> None:
+    env = tmp_path / "next-env.d.ts"
+    src = '// NOTE: generated\n/// <reference types="next" />\n'
+    env.write_text(src, encoding="utf-8")
+
+    assert main(["check", str(tmp_path), "--root", str(tmp_path)]) == 0
+    assert main(["check", str(env), "--root", str(tmp_path)]) == 0
+
+    payload = {"tool_input": {"file_path": str(env)}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    assert main(["hook", "--target", "auto"]) == 0
+    assert capsys.readouterr().err == ""
+
+    assert main(["strip", str(env), "--root", str(tmp_path)]) == 0
+    assert env.read_text(encoding="utf-8") == src
+    assert main(["strip", str(tmp_path), "--root", str(tmp_path)]) == 0
+    assert env.read_text(encoding="utf-8") == src

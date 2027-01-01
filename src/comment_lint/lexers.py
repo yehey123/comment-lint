@@ -12,10 +12,14 @@ _PY_EXTS = frozenset({".py", ".pyi"})
 _C_EXTS = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".dart", ".java", ".rs"})
 _HASH_EXTS = frozenset({".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".conf"})
 _SQL_EXTS = frozenset({".sql"})
+_TS_EXTS = frozenset({".ts", ".tsx"})
+_JS_TYPE_HINT_EXTS = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 
 _PY_ENCODING_RE = re.compile(r"^#\s*-\*-\s*coding[:=]\s*[-\w.]+\s*-\*-|^#\s*coding[:=]\s*[-\w.]+")
 _DOCKER_DIRECTIVE_RE = re.compile(r"^#\s*(?:syntax|escape)\s*=", re.IGNORECASE)
 _GO_DIRECTIVE_RE = re.compile(r"^//(?:go:[a-z]+|\s*\+build\b)")
+_TS_REFERENCE_RE = re.compile(r'/// <reference (?:path|types|lib|no-default-lib)="[^"]*" />')
+_JSDOC_TYPE_RE = re.compile(r"/\*\*\s*(?:\*\s*)?@type\s*\{(?:[^{}]|\{[^{}]*\})*\}\s*\*/")
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,11 @@ def is_mandatory_directive(path: Path, span: CommentSpan) -> bool:
     if span.line == 1 and text.startswith("#!"):
         return True
     if span.line <= 2 and path.suffix.lower() in _PY_EXTS and _PY_ENCODING_RE.match(text):
+        return True
+    suffix = path.suffix.lower()
+    if suffix in _TS_EXTS and _TS_REFERENCE_RE.fullmatch(text):
+        return True
+    if suffix in _JS_TYPE_HINT_EXTS and _JSDOC_TYPE_RE.fullmatch(text):
         return True
     name = path.name.lower()
     if (

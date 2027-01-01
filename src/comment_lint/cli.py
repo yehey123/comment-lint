@@ -31,6 +31,7 @@ _EXCLUDE = frozenset(
         "public",
     }
 )
+_GENERATED_FILES = frozenset({"next-env.d.ts"})
 _HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -39,12 +40,17 @@ def _collect_from_target(target: Path, found: set[Path]) -> None:
     if not resolved.exists():
         return
     if resolved.is_file():
-        if is_supported_file(resolved):
+        if is_supported_file(resolved) and resolved.name not in _GENERATED_FILES:
             found.add(resolved)
         return
     if resolved.is_dir():
         for p in resolved.rglob("*"):
-            if p.is_file() and not (set(p.parts) & _EXCLUDE) and is_supported_file(p):
+            if (
+                p.is_file()
+                and not (set(p.parts) & _EXCLUDE)
+                and p.name not in _GENERATED_FILES
+                and is_supported_file(p)
+            ):
                 found.add(p.resolve())
 
 
@@ -219,7 +225,10 @@ def _run_hook(args: argparse.Namespace) -> int:
     file_path = _extract_hook_path(payload, target)
     findings = (
         check_file(file_path.resolve(), _make_policy(args))
-        if file_path is not None and file_path.is_file() and is_supported_file(file_path)
+        if file_path is not None
+        and file_path.is_file()
+        and is_supported_file(file_path)
+        and file_path.name not in _GENERATED_FILES
         else []
     )
     if not findings or file_path is None:
