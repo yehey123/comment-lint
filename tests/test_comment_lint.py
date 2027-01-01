@@ -181,3 +181,13 @@ def test_generated_next_env_is_skipped_everywhere(
     assert env.read_text(encoding="utf-8") == src
     assert main(["strip", str(tmp_path), "--root", str(tmp_path)]) == 0
     assert env.read_text(encoding="utf-8") == src
+
+
+def test_astro_dir_excluded(tmp_path: Path) -> None:
+    astro_dir = tmp_path / ".astro"
+    astro_dir.mkdir()
+    (astro_dir / "types.d.ts").write_text(
+        '/// <reference types="astro/client" />\n', encoding="utf-8"
+    )
+    (tmp_path / "clean.ts").write_text("export const x = 1;\n", encoding="utf-8")
+    assert main(["check", str(tmp_path)]) == 0

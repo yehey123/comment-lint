@@ -23,6 +23,7 @@ _EXCLUDE = frozenset(
         "venv",
         "__pycache__",
         ".next",
+        ".astro",
         "out",
         "dist",
         "build",
