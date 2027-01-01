@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PYTHONPATH=/Users/yehey/projects/comment-lint/src python3 -m comment_lint hook --target claude",
+            "command": "PYTHONPATH=$HOME/projects/comment-lint/src python3 -m comment_lint hook --target claude",
             "timeout": 15
           }
         ]
