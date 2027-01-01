@@ -5,95 +5,14 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
-import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+from comment_lint.diff import changed_lines_from_git
+from comment_lint.files import GENERATED_FILES, collect_files
 from comment_lint.lexers import is_supported_file
 from comment_lint.rules import Finding, Policy, Severity, check_file, strip_comments
-
-_EXCLUDE = frozenset(
-    {
-        ".git",
-        ".claude",
-        "node_modules",
-        ".venv",
-        "venv",
-        "__pycache__",
-        ".next",
-        ".astro",
-        "out",
-        "dist",
-        "build",
-        "vendor",
-        ".dart_tool",
-        "public",
-    }
-)
-_GENERATED_FILES = frozenset({"next-env.d.ts"})
-_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-
-
-def _collect_from_target(target: Path, found: set[Path]) -> None:
-    resolved = target.resolve()
-    if not resolved.exists():
-        return
-    if resolved.is_file():
-        if is_supported_file(resolved) and resolved.name not in _GENERATED_FILES:
-            found.add(resolved)
-        return
-    if resolved.is_dir():
-        for p in resolved.rglob("*"):
-            if (
-                p.is_file()
-                and not (set(p.parts) & _EXCLUDE)
-                and p.name not in _GENERATED_FILES
-                and is_supported_file(p)
-            ):
-                found.add(p.resolve())
-
-
-def collect_files(targets: list[Path]) -> list[Path]:
-    """Recursively gather supported source files under *targets*."""
-    found: set[Path] = set()
-    for t in targets:
-        _collect_from_target(t, found)
-    return sorted(found)
-
-
-def _run_git_diff(repo_root: Path, base_ref: str) -> str:
-    for ref in (f"{base_ref}...HEAD", base_ref):
-        proc = subprocess.run(
-            ["git", "diff", "--unified=0", "--no-color", ref],
-            cwd=repo_root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0:
-            return proc.stdout
-    raise RuntimeError(proc.stderr.strip() or f"git diff failed for {base_ref}")
-
-
-def _changed_lines_from_git(repo_root: Path, base_ref: str) -> dict[Path, set[int]]:
-    stdout = _run_git_diff(repo_root, base_ref)
-    result: dict[Path, set[int]] = {}
-    current: Path | None = None
-    for line in stdout.splitlines():
-        if line.startswith("+++ b/"):
-            current = (repo_root / line[6:]).resolve()
-            result.setdefault(current, set())
-        elif line.startswith("+++ /dev/null"):
-            current = None
-        elif current is not None and line.startswith("@@ "):
-            hm = _HUNK_RE.match(line)
-            if hm:
-                start = int(hm.group(1))
-                count = int(hm.group(2)) if hm.group(2) is not None else 1
-                result[current].update(range(start, start + count))
-    return result
 
 
 def _rel(path: Path, root: Path) -> str:
@@ -141,7 +60,7 @@ def _run_check(args: argparse.Namespace) -> int:
     changed: dict[Path, set[int]] = {}
     if args.diff_ref:
         try:
-            changed = _changed_lines_from_git(root, args.diff_ref)
+            changed = changed_lines_from_git(root, args.diff_ref)
         except RuntimeError as exc:
             print(f"comment-lint git diff error: {exc}", file=sys.stderr)
             return 2
@@ -229,7 +148,7 @@ def _run_hook(args: argparse.Namespace) -> int:
         if file_path is not None
         and file_path.is_file()
         and is_supported_file(file_path)
-        and file_path.name not in _GENERATED_FILES
+        and file_path.name not in GENERATED_FILES
         else []
     )
     if not findings or file_path is None:
